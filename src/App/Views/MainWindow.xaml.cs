@@ -65,6 +65,8 @@ public sealed partial class MainWindow : Window
         Title = "YumiPDF";
         WindowIcon.Apply(this);
 
+        ToolbarGlow.Attach(MainCommandBar);
+
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.PagesResizing += OnPagesResizing;
         ViewModel.PagesResized += OnPagesResized;

@@ -23,7 +23,8 @@
             <KeyboardAccelerator Key="Z" Modifiers="Control,Shift" Invoked="OnRedoInvoked" />
         </Grid.KeyboardAccelerators>
 
-        <CommandBar x:Name="MainCommandBar" Grid.Row="0" DefaultLabelPosition="Right">
+        <!-- Icons only: the name of each button is its tooltip (set in MainWindow's constructor) and its automation name; a soft glow shows under the icon under the mouse (ToolbarGlow). -->
+        <CommandBar x:Name="MainCommandBar" Grid.Row="0" DefaultLabelPosition="Collapsed">
             <AppBarButton Icon="OpenFile" Label="Apri..." Click="OnOpenClicked" />
             <!-- Recent documents: a sidebar panel (like Miniature, Indice, Strumenti, Compila modulo and Cerca, it excludes the others). -->
             <AppBarToggleButton Icon="Clock" Label="Recenti" IsChecked="{x:Bind ViewModel.IsRecentPanelOpen, Mode=TwoWay}" />
@@ -51,8 +52,8 @@
                 </Button>
             </AppBarElementContainer>
             <AppBarButton Icon="ZoomIn" Label="Ingrandisci" Command="{x:Bind ViewModel.ZoomInCommand}" />
-            <AppBarButton Label="Adatta a larghezza" Click="OnFitWidthClicked" />
-            <AppBarButton Label="Adatta a pagina" Click="OnFitPageClicked" />
+            <AppBarButton Label="Adatta a larghezza" Click="OnFitWidthClicked"><AppBarButton.Icon><FontIcon Glyph="&#xE799;" /></AppBarButton.Icon></AppBarButton>
+            <AppBarButton Label="Adatta a pagina" Click="OnFitPageClicked"><AppBarButton.Icon><FontIcon Glyph="&#xE7C3;" /></AppBarButton.Icon></AppBarButton>
             <AppBarSeparator />
             <AppBarToggleButton Icon="Pictures" Label="Miniature" IsChecked="{x:Bind ViewModel.IsThumbnailPanelOpen, Mode=TwoWay}"
                                  Visibility="{x:Bind ViewModel.ThumbnailButtonVisibility, Mode=OneWay}" />
@@ -83,7 +84,7 @@
                           IsEnabled="{x:Bind ViewModel.CanOrganizePages, Mode=OneWay}"
                           Visibility="{x:Bind ViewModel.DocumentToolsVisibility, Mode=OneWay}" />
             <!-- The colour detector (Opzioni > daltonismo): shown only with that option on and a document open. -->
-            <AppBarToggleButton x:Name="ColorDetectorButton" Label="Colori" LabelPosition="Collapsed" IsChecked="{x:Bind ViewModel.IsColorDetectorActive, Mode=TwoWay}"
+            <AppBarToggleButton x:Name="ColorDetectorButton" Label="Colori" IsChecked="{x:Bind ViewModel.IsColorDetectorActive, Mode=TwoWay}"
                                 AutomationProperties.Name="Rilevatore di colori"
                                 ToolTipService.ToolTip="Rilevatore di colori: tieni fermo il mouse su un punto della pagina per vedere il colore"
                                 Visibility="{x:Bind ViewModel.ColorDetectorButtonVisibility, Mode=OneWay}">

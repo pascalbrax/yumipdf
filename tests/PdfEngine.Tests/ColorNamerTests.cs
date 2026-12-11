@@ -55,6 +55,59 @@ public class ColorNamerTests
         Assert.Equal(expected, found.Name);
     }
 
+    // The colours of "Verifica_Pendenze_Comune_di_Paradiso003.pdf" (a report with pastel table rows), which the detector used to name
+    // wrongly: the very light greys as "Bianco", the pale green as "Beige", the pale turquoise as a grey.
+    [Theory]
+    [InlineData(243, 243, 243, "Grigio molto chiaro")]
+    [InlineData(238, 238, 238, "Grigio molto chiaro")]
+    [InlineData(119, 119, 119, "Grigio")]
+    [InlineData(85, 85, 85, "Grigio scuro")]
+    [InlineData(217, 234, 211, "Verde pallido")]
+    [InlineData(182, 215, 168, "Verde pastello")]
+    [InlineData(207, 226, 243, "Azzurro pallido")]
+    [InlineData(220, 230, 245, "Azzurro pallido")]
+    [InlineData(205, 239, 234, "Turchese pallido")]
+    [InlineData(208, 238, 240, "Turchese pallido")]
+    [InlineData(244, 204, 204, "Rosa pastello")]
+    [InlineData(227, 212, 240, "Lilla pallido")]
+    [InlineData(255, 242, 204, "Crema")]
+    [InlineData(252, 224, 200, "Pesca")]
+    public void PastelDocumentColors_AreNamedByTheirTint(int r, int g, int b, string expected)
+    {
+        Assert.Equal(expected, ColorNamer.Describe((byte)r, (byte)g, (byte)b).Name);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    [InlineData(70)]
+    [InlineData(128)]
+    [InlineData(200)]
+    [InlineData(240)]
+    [InlineData(254)]
+    [InlineData(255)]
+    public void EveryGrey_IsNamedAsAGrey_NeverByAColour(int v)
+    {
+        var found = ColorNamer.Describe((byte)v, (byte)v, (byte)v);
+        Assert.True(found.Name is "Nero" or "Bianco" || found.Name.StartsWith("Grigio"), found.Name);
+        Assert.True(found.IsExact);
+    }
+
+    [Fact]
+    public void Greys_GetLighterNamesAsTheyGetLighter()
+    {
+        var order = new[] { "Nero", "Grigio molto scuro", "Grigio scuro", "Grigio", "Grigio chiaro", "Grigio molto chiaro", "Bianco" };
+        var last = -1;
+        for (var v = 0; v <= 255; v++)
+        {
+            var index = Array.IndexOf(order, ColorNamer.Describe((byte)v, (byte)v, (byte)v).Name);
+            Assert.True(index >= last, $"grey {v} went back from band {last} to {index}");
+            last = index;
+        }
+
+        Assert.Equal(order.Length - 1, last);
+    }
+
     [Fact]
     public void AColorBetweenNames_IsNotExact_ButStillNamed()
     {

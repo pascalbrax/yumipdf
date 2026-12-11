@@ -35,6 +35,7 @@ public static class ColorNamer
         ("Bordeaux", 128, 0, 32),
         ("Rosa", 255, 192, 203),
         ("Rosa chiaro", 255, 224, 230),
+        ("Rosa pastello", 244, 204, 204),
         ("Rosa acceso", 255, 105, 180),
         ("Salmone", 250, 128, 114),
         ("Corallo", 255, 127, 80),
@@ -74,15 +75,20 @@ public static class ColorNamer
         ("Verde mare", 46, 139, 87),
         ("Verde smeraldo", 80, 200, 120),
         ("Verde salvia", 156, 175, 136),
+        ("Verde pastello", 182, 215, 168),
+        ("Verde pallido", 217, 234, 211),
 
         // Cyans and blues
         ("Verde petrolio", 0, 128, 128),
         ("Turchese", 64, 224, 208),
+        ("Turchese pastello", 150, 220, 210),
+        ("Turchese pallido", 205, 239, 234),
         ("Acquamarina", 127, 255, 212),
         ("Ciano", 0, 255, 255),
         ("Celeste", 135, 206, 235),
         ("Azzurro", 0, 127, 255),
         ("Azzurro polvere", 176, 196, 222),
+        ("Azzurro pallido", 207, 226, 243),
         ("Blu acciaio", 70, 130, 180),
         ("Blu reale", 65, 105, 225),
         ("Blu medio", 30, 120, 210),
@@ -96,6 +102,7 @@ public static class ColorNamer
         ("Indaco", 75, 0, 130),
         ("Lilla", 200, 162, 200),
         ("Lavanda", 230, 230, 250),
+        ("Lilla pallido", 227, 212, 240),
         ("Orchidea", 218, 112, 214),
         ("Prugna", 142, 69, 133),
         ("Melanzana", 97, 64, 81),
@@ -106,10 +113,39 @@ public static class ColorNamer
     /// <summary>The number of names the palette has.</summary>
     public static int PaletteSize => Palette.Length;
 
-    /// <summary>The nearest palette name to a colour, and how near it is (<see cref="ColorName.Distance"/>, 0 for the very same colour).</summary>
+    /// <summary>Below this L*a*b* chroma a colour has no visible tint: it is a grey (or black, or white), named by its lightness.</summary>
+    private const double NeutralChroma = 3.0;
+
+    /// <summary>
+    /// The upper end of each lightness band of the greys, in CIE L* (0 is black, 100 white): a grey is a point on one line, so a few
+    /// bands name it better than "the nearest of five greys" (which called a very light grey "white" and a dark one "black").
+    /// </summary>
+    private static readonly (double MaxL, string Name)[] GreyBands =
+    {
+        (6, "Nero"),
+        (25, "Grigio molto scuro"),
+        (42, "Grigio scuro"),
+        (62, "Grigio"),
+        (82, "Grigio chiaro"),
+        (97.5, "Grigio molto chiaro"),
+        (100.1, "Bianco"),
+    };
+
+    /// <summary>The nearest palette name to a colour, and how near it is (<see cref="ColorName.Distance"/>, 0 for the very same colour). A grey is named by its lightness band instead, and is always "exact".</summary>
     public static ColorName Describe(byte r, byte g, byte b)
     {
         var lab = ToLab(r, g, b);
+        if (Math.Sqrt(lab.A * lab.A + lab.B * lab.B) < NeutralChroma)
+        {
+            foreach (var (maxL, name) in GreyBands)
+            {
+                if (lab.L < maxL)
+                {
+                    return new ColorName(name, 0, true);
+                }
+            }
+        }
+
         var best = 0;
         var bestDistance = double.MaxValue;
         for (var i = 0; i < PaletteLab.Length; i++)
