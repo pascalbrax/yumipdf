@@ -81,6 +81,8 @@
 ## M3 - Editor / annotazioni avanzate
 - [x] Nota e timbro (testuale con data opzionale, o immagine dell'utente): pannello laterale "Strumenti" (pulsante in barra) + "Salva con nome...", selezione/spostamento/ridimensionamento/eliminazione sulla pagina, avviso di modifiche non salvate - vedi docs/ARCHITECTURE.md "Annotazioni: note e timbri"
 - [x] Modifica del testo già presente (solo riga per riga, nessun riflusso): "Modifica testo" nel pannello "Strumenti"; una riga con lettere che il suo font non ha viene riscritta con un font open source incorporato (Liberation/Noto Sans, SIL OFL, ridotti a latino/greco/cirillico) scelto per somigliare all'originale - vedi docs/ARCHITECTURE.md "Modifica del testo esistente"
+- [x] Modificare il testo dei PDF con piu' sottoinsiemi dello stesso font (tipici di macOS) e con colori CMYK/ICC senza rovinare il resto della pagina - vedi docs/ARCHITECTURE.md "Cosa rovinava PDFium riscrivendo la pagina"
+- [ ] Dopo una modifica al testo: conservare la spaziatura fra lettere e parole (`Tc`/`Tw`), i motivi e le sfumature della pagina, che PDFium non riscrive
 - [x] Aggiungere una riga di testo (pannello "Strumenti" > "Nuovo testo"): clic sulla pagina, dimensione e colore scelti nel pannello; e' contenuto della pagina (selezionabile, ricercabile), si riscrive con "Modifica testo" e si annulla con Ctrl+Z - vedi docs/ARCHITECTURE.md "Aggiungere una riga di testo"
 - [x] Barra principale a sole icone: nome del pulsante come tooltip e alone luminoso che segue il contorno dell'icona sotto il mouse - vedi docs/ARCHITECTURE.md "Barra principale a sole icone"
 - [ ] Barra a sole icone: scelta in Opzioni fra icone e testo, icone anche nel pannello "Strumenti", prova con tema scuro e finestra stretta

@@ -275,6 +275,29 @@ public class PdfTextEditingTests
     }
 
     [Fact]
+    public void Editing_a_line_keeps_the_colours_that_are_not_RGB()
+    {
+        // CMYK red: a thick frame (stroke), a filled square and a line of text.
+        const string content = "0 1 1 0 K 0 1 1 0 k 20 w 100 100 300 200 re S 100 500 80 80 re f BT /F1 24 Tf 72 700 Td (Rosso) Tj ET BT /F1 24 Tf 72 650 Td (Altra) Tj ET";
+        var pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            + "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n"
+            + $"4 0 obj\n<< /Length {content.Length} >>\nstream\n{content}\nendstream\nendobj\n"
+            + "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
+        using var document = PdfDocument.OpenFromBytes(System.Text.Encoding.ASCII.GetBytes(pdf));
+        var line = Line(document, "Altra");
+        var before = Render(document);
+        Assert.True(RedInk(before, new PdfRect(0, 0, W, H)) > 20000);
+
+        using (var page = document.GetPage(0))
+        {
+            PdfTextEditing.Move(page, line.ObjectIndex, 0, 0).Dispose();
+        }
+
+        using var reopened = Reopen(document);
+        Assert.Equal(before, Render(reopened));
+    }
+
+    [Fact]
     public void An_empty_replacement_and_a_bad_index_are_rejected()
     {
         using var document = Open();

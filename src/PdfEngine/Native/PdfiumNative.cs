@@ -680,6 +680,9 @@ internal static class PdfiumNative
     public static extern bool FPDFPageObj_GetFillColor(IntPtr pageObject, out uint r, out uint g, out uint b, out uint a);
 
     [DllImport(Lib, CallingConvention = CallingConvention.StdCall)]
+    public static extern bool FPDFPageObj_GetStrokeColor(IntPtr pageObject, out uint r, out uint g, out uint b, out uint a);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.StdCall)]
     public static extern bool FPDFPage_InsertObjectAtIndex(IntPtr page, IntPtr pageObject, UIntPtr index);
 
     [DllImport(Lib, CallingConvention = CallingConvention.StdCall)]

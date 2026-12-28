@@ -821,6 +821,29 @@ fuori (vedi ROADMAP).
   `FPDFText_LoadFont` entra **per intero** nel file: per questo i sottoinsiemi (90 KB per font usato, non 400-600).
 - Un font di ripiego si carica **una volta per documento** (`PdfEditingState`) e si chiude prima del documento.
 
+### Cosa rovinava PDFium riscrivendo la pagina
+
+Ogni modifica al testo finisce con `FPDFPage_GenerateContent`, che riscrive **tutto** il contenuto della pagina, non solo la riga
+toccata. Due limiti di PDFium rovinavano anche il resto (trovati su un PDF prodotto da macOS Quartz):
+
+- **Font con lo stesso nome.** PDFium cerca il font da scrivere per nome e tipo, senza il prefisso del sottoinsieme:
+  "HJPBBY+Calibri" e "JMJSMK+Calibri" sono lo stesso font, e tutte le righe finiscono nel primo. Con i codici assegnati in ordine
+  d'uso (Quartz) il testo diventa illeggibile: 522 modifiche su 522 rovinavano altre righe, anche uno spostamento di zero punti.
+  `SubsetFontAliases` cambia, nella copia in memoria che PDFium legge, il "+" di quei nomi in "~" (un byte: la lunghezza e gli
+  offset del file non cambiano) e lo rimette in tutto cio' che si salva. Se i font sono descritti in object stream compressi, il
+  documento viene prima riscritto da PDFium in memoria, che non ne produce.
+- **Casi che la rinomina non copre** (font omonimi senza prefisso, file cifrati con object stream): prima di toccare la pagina
+  `PdfTextEditing` prova a riscriverne una copia in un documento temporaneo e confronta il testo; se cambia, la modifica e'
+  rifiutata con un messaggio e la pagina resta com'era.
+- **Colori non RGB.** PDFium riscrive solo RGB e grigi: CMYK, ICC e tinte piatte diventavano neri. Prima di riscrivere, ogni
+  colore viene letto (PDFium ne da' il valore RGB) e reimpostato come RGB. Motivi e sfumature non sono coperti.
+- **Lettera sbagliata.** In un sottoinsieme con codici propri una lettera assente puo' cadere sul codice di un'altra ed essere
+  disegnata come quella ("!" = 0x21 = la prima lettera usata): `FontHasGlyph` non basta, quindi il testo nuovo viene anche
+  riletto, e se non coincide la riga passa al font di ripiego.
+
+Limite rimasto: PDFium non riscrive la spaziatura fra lettere e parole (`Tc`/`Tw`), quindi dopo una modifica le righe della pagina
+che la usavano cambiano larghezza di pochissimo.
+
 ### Annulla e ripeti per le modifiche al testo
 
 Una riga modificata sul posto si ripristina con `SetText` del testo vecchio. Una riga **riscritta** o **eliminata** ha tolto un

@@ -15,6 +15,12 @@ internal sealed class PdfEditingState
     private readonly HashSet<IntPtr> _offPageObjects = new();
     private readonly Dictionary<(IntPtr Font, char Ch), bool> _glyphSupport = new();
     private readonly Dictionary<IntPtr, string> _notdefSignature = new();
+    private readonly HashSet<int> _safePages = new();
+
+    /// <summary>Whether <see cref="MarkSafe"/> was called for this page: its content can be regenerated without mixing up its fonts.</summary>
+    public bool IsKnownSafe(int pageIndex) => _safePages.Contains(pageIndex);
+
+    public void MarkSafe(int pageIndex) => _safePages.Add(pageIndex);
 
     /// <summary>The fallback font <paramref name="key"/>, loaded (and embedded) into <paramref name="document"/> on first use.</summary>
     public IntPtr GetFallbackFont(IntPtr document, string key, Func<byte[]> loadData)

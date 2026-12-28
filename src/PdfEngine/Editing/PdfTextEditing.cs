@@ -112,6 +112,7 @@ public static class PdfTextEditing
             var document = page.Document;
             var state = document.EditingState;
             var obj = TextObjectAt(handle, objectIndex);
+            PrepareForRegeneration(page);
             var oldText = ReadObjectText(handle, obj);
             var font = PdfiumNative.FPDFTextObj_GetFont(obj);
 
@@ -120,8 +121,17 @@ public static class PdfTextEditing
                 .Where(c => !oldText.Contains(c) && !state.FontHasGlyph(document.Handle, font, c))
                 .ToArray();
 
-            if (missing.Length == 0)
+            // A glyph is not enough: in a subset with its own codes, a letter it lacks can land on the code of another letter and
+            // be drawn as that one. So the text must also read back as it was typed.
+            if (missing.Length == 0 && ReadsBack(document.Handle, handle, font, text))
             {
+                // Undoing an edit made in place sets the old text again. Where that would not give the old line back (a ligature is one
+                // code for two letters), the line is swapped for a new one in the same font, and the old one kept.
+                if (!ReadsBack(document.Handle, handle, font, oldText))
+                {
+                    return SwapLine(page, state, objectIndex, obj, font, text, fallbackName: null, missing: string.Empty);
+                }
+
                 if (!PdfiumNative.FPDFText_SetText(obj, text) || !PdfiumNative.FPDFPage_GenerateContent(handle))
                 {
                     throw new PdfException(PdfErrorCode.Unknown, "Impossibile modificare il testo.");
@@ -140,6 +150,7 @@ public static class PdfTextEditing
             var handle = page.Handle;
             var state = page.Document.EditingState;
             var obj = TextObjectAt(handle, objectIndex);
+            PrepareForRegeneration(page);
             if (!PdfiumNative.FPDFPage_RemoveObject(handle, obj))
             {
                 throw new PdfException(PdfErrorCode.Unknown, "Impossibile eliminare la riga.");
@@ -167,6 +178,8 @@ public static class PdfTextEditing
                 throw new ArgumentOutOfRangeException(nameof(dx), "Lo spostamento non è un numero valido.");
             }
 
+            TextObjectAt(page.Handle, objectIndex);
+            PrepareForRegeneration(page);
             var rotation = ((PdfiumNative.FPDFPage_GetRotation(page.Handle) % 4) + 4) % 4;
             var (ux, uy) = ToUnrotatedDelta(dx, dy, rotation);
             var record = new TranslationRecord(objectIndex, ux, uy);
@@ -208,6 +221,7 @@ public static class PdfTextEditing
                 throw new ArgumentOutOfRangeException(nameof(fontSize), "La dimensione del testo deve essere positiva.");
             }
 
+            PrepareForRegeneration(page);
             var handle = page.Handle;
             var document = page.Document.Handle;
             var state = page.Document.EditingState;
@@ -292,11 +306,9 @@ public static class PdfTextEditing
 
     private static PdfTextEditResult ReplaceWithFallback(PdfPage page, PdfEditingState state, int index, IntPtr oldObject, IntPtr oldFont, string text)
     {
-        var handle = page.Handle;
         var document = page.Document.Handle;
 
         var (family, bold, italic) = ClassifyFont(oldFont);
-        PdfiumNative.FPDFTextObj_GetFontSize(oldObject, out var fontSize);
 
         // First font of the chain that draws every character; failing that, the one that draws the most.
         IntPtr bestFont = IntPtr.Zero;
@@ -319,7 +331,17 @@ public static class PdfTextEditing
             }
         }
 
-        var replacement = PdfiumNative.FPDFPageObj_CreateTextObj(document, bestFont, fontSize);
+        return SwapLine(page, state, index, oldObject, bestFont, text, bestName, new string(bestMissingChars));
+    }
+
+    /// <summary>Puts a new line, in <paramref name="newFont"/>, in the place of <paramref name="oldObject"/>, which the undo record keeps.</summary>
+    /// <param name="fallbackName">The name of the bundled font used, or null when it is the line's own.</param>
+    private static PdfTextEditResult SwapLine(
+        PdfPage page, PdfEditingState state, int index, IntPtr oldObject, IntPtr newFont, string text, string? fallbackName, string missing)
+    {
+        var handle = page.Handle;
+        PdfiumNative.FPDFTextObj_GetFontSize(oldObject, out var fontSize);
+        var replacement = PdfiumNative.FPDFPageObj_CreateTextObj(page.Document.Handle, newFont, fontSize);
         if (replacement == IntPtr.Zero || !PdfiumNative.FPDFText_SetText(replacement, text))
         {
             if (replacement != IntPtr.Zero)
@@ -365,8 +387,195 @@ public static class PdfTextEditing
             throw new PdfException(PdfErrorCode.Unknown, "Impossibile aggiornare la pagina.");
         }
 
-        return new PdfTextEditResult(true, bestName, new string(bestMissingChars), new ObjectSwapRecord(page.Document, index, oldObject));
+        return new PdfTextEditResult(fallbackName is not null, fallbackName, missing, new ObjectSwapRecord(page.Document, index, oldObject));
     }
+
+    // ---- Safety of regenerating a page -----------------------------------------------------
+
+    /// <summary>
+    /// To be called before every edit. Refuses one that would make <em>other</em> lines of the page unreadable. Every edit makes PDFium write the page's content
+    /// again, and it tells fonts apart by name only. <see cref="SubsetFontAliases"/> deals with same-named subsets when the document is
+    /// opened; what it cannot rename (fonts without a subset tag, encrypted files with compressed objects) is tried out here first,
+    /// on a copy of the page: if the text does not survive, the page is left alone.
+    /// </summary>
+    private static void PrepareForRegeneration(PdfPage page)
+    {
+        EnsureFontsSurvive(page);
+        KeepColors(page.Handle);
+    }
+
+    /// <summary>
+    /// PDFium writes back only RGB and gray colours: anything in another colour space (CMYK, ICC profiles, spot colours) would come out
+    /// black. Reading a colour gives its RGB value, so setting that same value keeps what is seen. Black needs nothing: it is the default.
+    /// </summary>
+    private static void KeepColors(IntPtr pageHandle)
+    {
+        var count = PdfiumNative.FPDFPage_CountObjects(pageHandle);
+        for (var index = 0; index < count; index++)
+        {
+            var obj = PdfiumNative.FPDFPage_GetObject(pageHandle, index);
+            if (obj == IntPtr.Zero)
+            {
+                continue;
+            }
+
+            if (PdfiumNative.FPDFPageObj_GetFillColor(obj, out var r, out var g, out var b, out var a) && (r | g | b) != 0)
+            {
+                PdfiumNative.FPDFPageObj_SetFillColor(obj, r, g, b, a);
+            }
+
+            if (PdfiumNative.FPDFPageObj_GetStrokeColor(obj, out r, out g, out b, out a) && (r | g | b) != 0)
+            {
+                PdfiumNative.FPDFPageObj_SetStrokeColor(obj, r, g, b, a);
+            }
+        }
+    }
+
+    private static void EnsureFontsSurvive(PdfPage page)
+    {
+        var state = page.Document.EditingState;
+        if (!HasFontsWithTheSameName(page.Handle) || state.IsKnownSafe(page.Index))
+        {
+            return;
+        }
+
+        if (!SurvivesRegeneration(page))
+        {
+            throw new PdfException(
+                PdfErrorCode.Unknown,
+                "Questa pagina usa font diversi con lo stesso nome: modificandola, altre righe diventerebbero illeggibili. La pagina non è stata toccata.");
+        }
+
+        state.MarkSafe(page.Index);
+    }
+
+    private static bool HasFontsWithTheSameName(IntPtr pageHandle)
+    {
+        var fontByName = new Dictionary<string, IntPtr>();
+        var count = PdfiumNative.FPDFPage_CountObjects(pageHandle);
+        for (var index = 0; index < count; index++)
+        {
+            var obj = PdfiumNative.FPDFPage_GetObject(pageHandle, index);
+            if (obj == IntPtr.Zero || PdfiumNative.FPDFPageObj_GetType(obj) != TextObject)
+            {
+                continue;
+            }
+
+            var font = PdfiumNative.FPDFTextObj_GetFont(obj);
+            if (!fontByName.TryAdd(RawFontName(font), font) && fontByName[RawFontName(font)] != font)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Regenerates a copy of the page in a scratch document and compares the text of its lines before and after.</summary>
+    private static bool SurvivesRegeneration(PdfPage page)
+    {
+        var scratch = PdfiumNative.FPDF_CreateNewDocument();
+        if (scratch == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (PdfiumNative.FPDF_ImportPagesByIndex(scratch, page.Document.Handle, new[] { page.Index }, 1, 0) == 0)
+            {
+                return false;
+            }
+
+            var before = LineTexts(scratch, regenerate: true);
+            var after = LineTexts(scratch, regenerate: false);
+            return before is not null && after is not null && before.SequenceEqual(after);
+        }
+        finally
+        {
+            PdfiumNative.FPDF_CloseDocument(scratch);
+        }
+    }
+
+    /// <summary>The text of each line of the scratch document's only page - and then, if asked, has PDFium write that page again.</summary>
+    private static List<string>? LineTexts(IntPtr scratch, bool regenerate)
+    {
+        var handle = PdfiumNative.FPDF_LoadPage(scratch, 0);
+        if (handle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            var texts = new List<string>();
+            var textPage = PdfiumNative.FPDFText_LoadPage(handle);
+            var count = PdfiumNative.FPDFPage_CountObjects(handle);
+            for (var index = 0; index < count; index++)
+            {
+                var obj = PdfiumNative.FPDFPage_GetObject(handle, index);
+                if (obj == IntPtr.Zero || PdfiumNative.FPDFPageObj_GetType(obj) != TextObject)
+                {
+                    continue;
+                }
+
+                texts.Add(CollapseSpaces(ReadText(obj, textPage)));
+                if (regenerate)
+                {
+                    PdfiumNative.FPDFPageObj_Transform(obj, 1, 0, 0, 1, 0, 0); // no change, but the object counts as changed
+                }
+            }
+
+            if (textPage != IntPtr.Zero)
+            {
+                PdfiumNative.FPDFText_ClosePage(textPage);
+            }
+
+            return !regenerate || PdfiumNative.FPDFPage_GenerateContent(handle) ? texts : null;
+        }
+        finally
+        {
+            PdfiumNative.FPDF_ClosePage(handle);
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> written in <paramref name="font"/> is still that text when read from the page. Tried on a line
+    /// put on the page for a moment and taken off again: the page's content is not regenerated, so nothing of it remains.
+    /// </summary>
+    private static bool ReadsBack(IntPtr document, IntPtr pageHandle, IntPtr font, string text)
+    {
+        var obj = PdfiumNative.FPDFPageObj_CreateTextObj(document, font, 10f);
+        if (obj == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        if (!PdfiumNative.FPDFText_SetText(obj, text))
+        {
+            PdfiumNative.FPDFPageObj_Destroy(obj);
+            return false;
+        }
+
+        if (!PdfiumNative.FPDFPage_InsertObjectAtIndex(pageHandle, obj, (UIntPtr)PdfiumNative.FPDFPage_CountObjects(pageHandle)))
+        {
+            return false; // a failed insertion has freed the object
+        }
+
+        try
+        {
+            return CollapseSpaces(ReadObjectText(pageHandle, obj)) == CollapseSpaces(text);
+        }
+        finally
+        {
+            PdfiumNative.FPDFPage_RemoveObject(pageHandle, obj);
+            PdfiumNative.FPDFPageObj_Destroy(obj);
+        }
+    }
+
+    /// <summary>For comparing texts: PDFium adds and drops spaces of its own at the ends of a line and between far apart letters.</summary>
+    private static string CollapseSpaces(string text)
+        => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     // ---- Helpers ------------------------------------------------------------------------
 
@@ -418,7 +627,10 @@ public static class PdfTextEditing
         return Encoding.Unicode.GetString(buffer).TrimEnd('\0');
     }
 
-    private static string FontName(IntPtr font)
+    /// <summary>The font's name for people: no subset tag.</summary>
+    private static string FontName(IntPtr font) => SubsetFontAliases.WithoutTag(RawFontName(font));
+
+    private static string RawFontName(IntPtr font)
     {
         if (font == IntPtr.Zero)
         {

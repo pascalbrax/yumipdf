@@ -13,12 +13,14 @@ public sealed class PdfDocument : IDisposable
 {
     private readonly IntPtr _handle;
     private readonly GCHandle? _pinnedData;
+    private readonly bool _hasFontAliases;
     private bool _disposed;
 
-    private PdfDocument(IntPtr handle, GCHandle? pinnedData)
+    private PdfDocument(IntPtr handle, GCHandle? pinnedData, bool hasFontAliases)
     {
         _handle = handle;
         _pinnedData = pinnedData;
+        _hasFontAliases = hasFontAliases;
     }
 
     /// <summary>Creates a new, empty in-memory document (used as the target of merge/split operations).</summary>
@@ -33,7 +35,8 @@ public sealed class PdfDocument : IDisposable
                 throw PdfException.FromLastPdfiumError("Impossibile creare un nuovo documento PDF.");
             }
 
-            return new PdfDocument(handle, pinnedData: null);
+            // Pages imported from another document bring its renamed fonts along (see SubsetFontAliases).
+            return new PdfDocument(handle, pinnedData: null, hasFontAliases: true);
         });
     }
 
@@ -46,6 +49,39 @@ public sealed class PdfDocument : IDisposable
         PdfiumRuntime.EnsureInitialized();
         ArgumentNullException.ThrowIfNull(data);
 
+        // Same-named subset fonts are renamed in the copy PDFium reads, or editing a page would mix them up. Where they are
+        // described in compressed object streams the file is first re-saved without those (in memory; the caller's bytes stay as they are).
+        var document = Load(Editing.SubsetFontAliases.Apply(data, out var renamed), password, renamed);
+        if (!Editing.SubsetFontAliases.HasConfusableFontsInObjectStreams(data))
+        {
+            return document;
+        }
+
+        try
+        {
+            var expanded = Editing.SubsetFontAliases.Apply(document.SaveToBytes(), out renamed);
+            if (renamed)
+            {
+                var reloaded = Load(expanded, password, hasFontAliases: true);
+                if (reloaded.PageCount == document.PageCount)
+                {
+                    document.Dispose();
+                    return reloaded;
+                }
+
+                reloaded.Dispose();
+            }
+        }
+        catch (PdfException)
+        {
+            // The document as it was still opens: only editing text on pages with such fonts is refused (PdfTextEditing).
+        }
+
+        return document;
+    }
+
+    private static PdfDocument Load(byte[] data, string? password, bool hasFontAliases)
+    {
         var pinned = GCHandle.Alloc(data, GCHandleType.Pinned);
         return PdfiumRuntime.Invoke(() =>
         {
@@ -56,7 +92,7 @@ public sealed class PdfDocument : IDisposable
                 throw PdfException.FromLastPdfiumError("Impossibile aprire il documento PDF.");
             }
 
-            return new PdfDocument(handle, pinned);
+            return new PdfDocument(handle, pinned, hasFontAliases);
         });
     }
 
@@ -264,6 +300,22 @@ public sealed class PdfDocument : IDisposable
     }
 
     private void WriteTo(Stream stream, bool removeSecurity, string failureMessage)
+    {
+        if (!_hasFontAliases)
+        {
+            WriteCore(stream, removeSecurity, failureMessage);
+            return;
+        }
+
+        // The fonts renamed at opening get their real names back.
+        using var buffer = new MemoryStream();
+        WriteCore(buffer, removeSecurity, failureMessage);
+        var written = buffer.GetBuffer().AsSpan(0, (int)buffer.Length);
+        Editing.SubsetFontAliases.Restore(written);
+        stream.Write(written);
+    }
+
+    private void WriteCore(Stream stream, bool removeSecurity, string failureMessage)
         => PdfiumRuntime.Invoke(() =>
         {
             ThrowIfDisposed();
